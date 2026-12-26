@@ -1,0 +1,53 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function R(r){ return /databases/$(db)/documents/rooms/$(r); }
+    function me(r){ return /databases/$(db)/documents/rooms/$(r)/members/$(request.auth.uid); }
+    function mem(r){ return request.auth != null && exists(me(r)) && get(me(r)).data.get('removed', false) == false; }
+    function adm(r){ return request.auth != null && get(R(r)).data.admin == request.auth.uid; }
+
+    match /users/{u} { allow read, write: if request.auth != null && request.auth.uid == u; }
+
+    match /rooms/{r} {
+      allow read: if mem(r);
+      allow create: if request.auth != null && request.resource.data.admin == request.auth.uid && !exists(/databases/$(db)/documents/users/$(request.auth.uid));
+      allow update: if adm(r) && (request.resource.data.admin == resource.data.admin || exists(/databases/$(db)/documents/rooms/$(r)/members/$(request.resource.data.admin)));
+
+      match /members/{m} {
+        allow read: if mem(r) || (request.auth != null && request.auth.uid == m);
+        allow create: if request.auth != null && request.auth.uid == m
+          && request.resource.data.keys().hasOnly(['name','joinTs','leave','removed','tok'])
+          && request.resource.data.joinTs == request.time
+          && !exists(/databases/$(db)/documents/users/$(request.auth.uid))
+          && (getAfter(R(r)).data.admin == request.auth.uid || request.resource.data.tok == get(R(r)).data.inv);
+        allow update: if adm(r) || (request.auth != null && request.auth.uid == m
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','removed','leaveTs'])
+          && (request.resource.data.removed == resource.data.removed || request.resource.data.removed == true)
+          && (!('leaveTs' in request.resource.data.diff(resource.data).affectedKeys()) || request.resource.data.leaveTs == request.time));
+      }
+      match /expenses/{e} {
+        allow read: if mem(r);
+        allow create: if mem(r) && request.resource.data.ts == request.time && request.resource.data.dd is number
+          && (adm(r) || ((request.resource.data.by == request.auth.uid
+                || (request.resource.data.type == 'pay' && request.resource.data.to == request.auth.uid))
+              && request.resource.data.dd >= math.floor(request.time.toMillis() / 86400000) - 7
+              && request.resource.data.dd <= math.floor(request.time.toMillis() / 86400000) + 1));
+        allow update: if adm(r);
+      }
+      match /requests/{q} {
+        allow read: if mem(r);
+        allow create: if mem(r) && request.resource.data.by == request.auth.uid;
+        allow update: if adm(r);
+      }
+      match /log/{l} { allow read: if mem(r); allow create: if mem(r); }
+      match /gchat/{x} {
+        allow read: if mem(r);
+        allow create: if mem(r) && request.resource.data.from == request.auth.uid && request.resource.data.ts == request.time;
+      }
+      match /pchat/{pk}/m/{x} {
+        allow read: if mem(r) && request.auth.uid in pk.split('_');
+        allow create: if mem(r) && request.auth.uid in pk.split('_') && request.resource.data.from == request.auth.uid && request.resource.data.ts == request.time;
+      }
+    }
+  }
+}

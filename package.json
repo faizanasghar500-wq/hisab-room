@@ -1,0 +1,8 @@
+{
+  "name": "hisab-room",
+  "version": "10.2.1-wip",
+  "private": true,
+  "scripts": {
+    "test": "node test/syntax.js && node test/money.test.js"
+  }
+}
